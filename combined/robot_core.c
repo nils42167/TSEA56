@@ -70,6 +70,16 @@ int temp_flag = 0;
 int hinder_counter = 0;
 int hinder_timer = 0;
 
+// --- SENSOR LOGGING GLOBALS ---
+#define LOG_BUFFER_SIZE 2000  // Justera baserat på minne; lagrar ~2000 datapunkter
+typedef struct {
+    long long timestamp;  // Tidsstämpel i ms (från systemtid)
+    uint8_t line_var_f;   // Sensordata
+} SensorLogEntry;
+SensorLogEntry sensor_log[LOG_BUFFER_SIZE];
+int log_index = 0;
+bool logging_active = true;  // Flagga för att starta/stoppa loggning
+
 void reset() {
     // Ta bort "int", "bool", "char" etc. 
     // Nu refererar vi till de globala variablerna istället för att skapa nya.
@@ -110,6 +120,9 @@ void reset() {
     temp_flag            = 0;
     hinder_counter       = 0;
     hinder_timer         = 0; 
+
+    log_index = 0;
+    logging_active = true;
     
     init_karta();// Kom ihåg likhetstecknet här!
 }
@@ -134,6 +147,18 @@ void log_styr_response(const unsigned char *received) {
     for (int i = 0; i < PACKET_SIZE; i++) fprintf(f, "%02X ", received[i]);
     fprintf(f, "\n\n");
     fclose(f);
+}
+
+void log_sensor_data(uint8_t value) {
+    if (!logging_active) return;
+    
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    long long timestamp = (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000;  // ms sedan epoch
+    
+    sensor_log[log_index].timestamp = timestamp;
+    sensor_log[log_index].line_var_f = value;
+    log_index = (log_index + 1) % LOG_BUFFER_SIZE;  // Ringbuffer
 }
 
 // =================================================================
@@ -323,6 +348,8 @@ int main() {
 
             if (flags_korsning == 1)      pickup_cmd = 'v';
             else if (flags_korsning == 3) pickup_cmd = 'h';
+
+            log_sensor_data(line_var_f);
         }
 
         // ---------------------------------------------------------
@@ -730,6 +757,19 @@ int main() {
                     blasting_log_counter = 0;
                 }
             }
+        } else if (current_phase == PHASE_IDLE && log_index > 0) {
+            // Skicka eller skriv loggen
+            FILE *fp = fopen("/tmp/sensor_log.csv", "w");
+            if (fp) {
+                fprintf(fp, "timestamp,line_var_f\n");
+                for (int i = 0; i < LOG_BUFFER_SIZE; i++) {
+                    if (sensor_log[i].timestamp > 0) {  // Hoppa över tomma entries
+                        fprintf(fp, "%lld,%u\n", sensor_log[i].timestamp, sensor_log[i].line_var_f);
+                    }
+                }
+                fclose(fp);
+            }
+            logging_active = false;  // Stoppa loggning tills nästa reset
         }
 
         // ---------------------------------------------------------

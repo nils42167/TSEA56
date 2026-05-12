@@ -9,6 +9,8 @@ from PyQt6.QtGui import QImage, QPixmap
 from threads import VideoThread, TelemetryThread
 from map_widget import MapFrame
 from protocol import build_command_packet, build_item_list_packet
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 
 IP_ADDRESS_HOME = "192.168.1.50"
 IP_ADDRESS_SITE = "10.42.0.1"
@@ -64,11 +66,36 @@ class MainWindow(QMainWindow):
 
         self._setup_controls()
         self._setup_dashboard()
+        # --- PLOTTING ---
+        self.plot_button = QPushButton("Plotta sensorfel")
+        self.plot_button.clicked.connect(self.plot_sensor_data)
+        self.layout.addWidget(self.plot_button)
+        
+        self.figure = plt.Figure()
+        self.canvas = FigureCanvas(self.figure)
+        self.layout.addWidget(self.canvas)
         self._start_threads()
 
         self.phase_names = {0: "IDLE", 1: "TO ITEM", 2: "PICKUP", 3: "TO HOME", 4: "DROP"}
         self.update_map_highlights()
 
+    def plot_sensor_data(self):
+        # Läs CSV-filen (justera sökvägen; kanske från roboten över nätverk)
+        import pandas as pd
+        try:
+            df = pd.read_csv("/path/to/sensor_log.csv")  # Ersätt med riktig sökväg
+            df['timestamp'] = pd.to_datetime(df['timestamp'], unit='ms')
+            
+            self.figure.clear()
+            ax = self.figure.add_subplot(111)
+            ax.plot(df['timestamp'], df['line_var_f'], label='Line Var F (Fel)')
+            ax.set_xlabel('Tid')
+            ax.set_ylabel('Felvärde')
+            ax.set_title('Sensorfel över tid')
+            ax.legend()
+            self.canvas.draw()
+        except FileNotFoundError:
+            print("Ingen loggfil hittad.")
     # =================================================================
     # SETUP HELPERS
     # =================================================================
